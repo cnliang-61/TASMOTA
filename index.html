@@ -223,6 +223,11 @@
     .status-green { color: var(--custom-green); fill: var(--custom-green); }
     .status-red { color: var(--custom-red); fill: var(--custom-red); }
     .status-grey { color: var(--custom-grey); fill: var(--custom-grey); }
+    #broker-status { font-weight: bold; }
+    #broker-status.broker-grey { color: var(--custom-grey); }
+    #broker-status.broker-yellow { color: #f9e2af; }
+    #broker-status.broker-green { color: var(--custom-green); }
+    #broker-status.broker-red { color: var(--custom-red); }
 
     .section-title { font-size: 1.1rem; border-bottom: 1px solid #45475a; padding-bottom: 8px; margin-top: 0; margin-bottom: 12px; }
 
@@ -461,9 +466,7 @@
       <label>Password：</label>
       <input type="password" id="password" value="">
     </div>
-    <button class="btn-primary" onclick="connectMQTT()">連線至 MQTT Broker</button>
-
-    <div id="broker-status" class="status-bar status-grey">MQTT Broker：未連線</div>
+    <button id="broker-status" class="btn-primary broker-grey" onclick="connectMQTT()">⚪ 未連線（點擊連線）</button>
   </div>
 
   <!-- 分頁 2: 設備狀況監控與即時控制 -->
@@ -1397,6 +1400,22 @@
     }
   }
 
+  /* 連線按鈕本身即狀態顯示：未連線 / 連線中 / 已連線 / 失敗 / 離線 */
+  function setBrokerStatus(state) {
+    const el = document.getElementById('broker-status');
+    if (!el) return;
+    const map = {
+      idle: ['⚪ 未連線（點擊連線）', 'broker-grey'],
+      connecting: ['🟡 連線中…', 'broker-yellow'],
+      ok: ['🟢 已連線', 'broker-green'],
+      fail: ['🔴 連線失敗（點擊重試）', 'broker-red'],
+      offline: ['🔴 已離線，自動重連中（點擊立即重試）', 'broker-red']
+    };
+    const [txt, cls] = map[state] || map.idle;
+    el.textContent = txt;
+    el.className = 'btn-primary ' + cls;
+  }
+
   function connectMQTT() {
     const host = document.getElementById('host').value.trim();
     const port = document.getElementById('port').value.trim();
@@ -1407,6 +1426,8 @@
       alert('請填寫完整的 HiveMQ 連線資訊！');
       return;
     }
+    if (client && client.connected) return;   // 已連線時按鈕只顯示狀態，不重複連線
+    if (client) { try { client.removeAllListeners(); client.end(true); } catch (e) {} client = null; }
 
     const connectUrl = `wss://${host}:${port}/mqtt`;
     /* 固定 ClientID（存於 localStorage）：broker 才能辨識同一台裝置，保留其離線期間的佇列與訂閱 */
@@ -1417,7 +1438,7 @@
       try { localStorage.setItem('mqtt_client_id', clientId); } catch (e) {}
     }
 
-    document.getElementById('broker-status').innerText = 'MQTT Broker：連線中...';
+    setBrokerStatus('connecting');
 
     client = mqtt.connect(connectUrl, {
       clientId: clientId,
@@ -1429,9 +1450,7 @@
     });
 
     client.on('connect', () => {
-      const brokerDiv = document.getElementById('broker-status');
-      brokerDiv.innerText = 'MQTT Broker：🟢 正常連線中';
-      brokerDiv.className = 'status-bar status-green';
+      setBrokerStatus('ok');
 
       client.subscribe('stat/pump/+');
       client.subscribe('stat/heater/+');
@@ -1531,15 +1550,11 @@
 
     client.on('error', (err) => {
       console.error('Connection error: ', err);
-      const brokerDiv = document.getElementById('broker-status');
-      brokerDiv.innerText = 'MQTT Broker：🔴 連線失敗';
-      brokerDiv.className = 'status-bar status-red';
+      setBrokerStatus('fail');
     });
 
     client.on('offline', () => {
-      const brokerDiv = document.getElementById('broker-status');
-      brokerDiv.innerText = 'MQTT Broker：🔴 已離線';
-      brokerDiv.className = 'status-bar status-red';
+      setBrokerStatus('offline');
       pendingBridge.pump = true;
       pendingBridge.heater = true;
       updatePowerUI('pump-power', 'OFFLINE');
